@@ -1,0 +1,91 @@
+patterns:
+  - name: duke-energy-bill
+    type: bill
+    issuer: duke-energy
+    match:
+      - "duke energy"
+      - "amount due"
+    template: "duke-bill-{{yyyy-mm}}"
+
+  - name: newrez
+    type: statement
+    issuer: newrez
+    match:
+      - "newrez"
+    template: "newrez-statement-{{yyyy-mm}}"
+
+  - name: statefarm
+    type: insurance
+    issuer: statefarm
+    match:
+      - "state"
+      - "farm"
+    template: "statefarm-insurance-{{yyyy-mm}}"
+
+  - name: paycheck
+    type: statement
+    issuer: cummins
+    match:
+      - "cummins"
+      - "earnings"
+    template: "cummins-paycheck-{{yyyy-mm}}"
+
+  - name: edward-jones-claire
+    type: statement
+    issuer: edward jones
+    match:
+      - "edwardjones"
+      - "claire"
+      - "trade"
+    template: edwardjones-claire-trade-{{yyyy-mm}}
+
+  - name: edward-jones-john
+    type: statement
+    issuer: edward jones
+    match:
+      - "edwardjones"
+      - "john"
+      - "trade"
+    template: edwardjones-john-trade-{{yyyy-mm}}
+
+  - name: edward-jones-luke
+    type: statement
+    issuer: edward jones
+    match:
+      - "edwardjones"
+      - "luke"
+      - "trade"
+    template: edwardjones-luke-trade-{{yyyy-mm}}
+
+  - name: edward-jones
+    type: statement
+    issuer: edward jones
+    match:
+      - "edwardjones"
+    template: edwardjones-statement-{{yyyy-mm}}
+
+  - name: sandcrest randy
+    type: visit
+    issuer: sandcrest
+    match:
+      - "sandcrest"
+      - "francis"
+      - "visit"
+    template: sandcrest-visit-randy-{{yyyy-mm}}
+
+  - name: reliable comfort
+    type: statement
+    issuer: reliable comfort
+    match:
+      - "reliable comfort"
+    template: reliablecomfort-statement-{{yyyy-mm}}
+
+  - name: charlie
+    type: statement
+    issuer: Athens Animal Clinic
+    match:
+      - "athens animal"
+    template: athensanimalclinic-charlie-exam-{{yyyy-mm}}
+
+defaults:
+  template: "bill-{{yyyy-mm}}"
