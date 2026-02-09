@@ -31,6 +31,11 @@ sudo apt install poppler-utils imagemagick timg yq
 brew install poppler imagemagick timg yq
 ```
 
+**openSUSE Tumbleweed:**
+```bash
+sudo zypper install poppler-tools ImageMagick timg yq
+```
+
 ## Configuration
 
 The script looks for a configuration file in the following order:
