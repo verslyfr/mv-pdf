@@ -66,4 +66,7 @@ Run the script in a directory containing `scan*.pdf` files, or pass specific fil
 
 # Process specific files
 ./mv-pdf.sh my-document.pdf
+
+# Display help
+./mv-pdf.sh --help
 ```

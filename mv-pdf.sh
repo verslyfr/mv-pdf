@@ -16,11 +16,67 @@
 # - Prompts user with a prefilled template (readline-enabled)
 #
 
-# --- determine config file ----------------------------------------------------
+# --- determine config file paths ----------------------------------------------
 SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
 CONFIG_LOCAL="$SCRIPT_DIR/mv-pdf.yaml"
 CONFIG_USER="$HOME/.config/pdf_mv.yaml"
 
+# --- usage / help -------------------------------------------------------------
+usage() {
+    cat <<EOF
+Usage: $(basename "$0") [OPTIONS] [FILE ...]
+
+Interactively rename scanned PDF files based on their text content.
+
+Extracts text from each PDF, matches it against YAML pattern rules to suggest
+a standardized filename, previews the top half of the first page in the
+terminal, and prompts for confirmation or editing before renaming.
+
+Arguments:
+  FILE ...          PDF file(s) to process. If omitted, processes all
+                    scan*.pdf and Scan*.pdf files in the current directory.
+
+Options:
+  -h, --help        Display this help message and exit.
+
+Configuration:
+  Searches for pattern rules in order:
+    1. $CONFIG_LOCAL
+    2. $CONFIG_USER
+
+Interactive Controls:
+  Enter             Confirm the suggested or edited filename
+  Ctrl-U Ctrl-D     Skip the current file
+  Up / Down         Browse previous rename history (~/.pdf_mv_history)
+EOF
+}
+
+# --- parse arguments ----------------------------------------------------------
+files=()
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        --)
+            shift
+            files+=("$@")
+            break
+            ;;
+        -*)
+            echo "Error: Unknown option '$1'" >&2
+            echo "Try '$(basename "$0") --help' for more information." >&2
+            exit 1
+            ;;
+        *)
+            files+=("$1")
+            shift
+            ;;
+    esac
+done
+
+# --- determine config file ----------------------------------------------------
 if [[ -f "$CONFIG_LOCAL" ]]; then
     CONFIG="$CONFIG_LOCAL"
 elif [[ -f "$CONFIG_USER" ]]; then
@@ -97,10 +153,8 @@ find_template() {
 
 
 # --- determine input files ---------------------------------------------------
-if [[ $# -eq 0 ]]; then
+if [[ ${#files[@]} -eq 0 ]]; then
     files=(scan*.pdf Scan*.pdf)
-else
-    files=("$@")
 fi
 
 # --- main loop ---------------------------------------------------------------
