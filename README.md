@@ -5,9 +5,10 @@ A smart CLI tool to rename scanned PDF files based on their content. It extracts
 ## Features
 
 - **Pattern Matching**: Define rules in YAML to match specific text (e.g., "Duke Energy") and assign filenames automatically.
-- **Smart Previews**: Displays the top 50% of the first page directly in your terminal so you can verify the document without opening a GUI viewer.
+- **Smart Previews**: Displays the top 50% of the first page directly in your terminal during renaming, or the full first page in review mode, so you can verify documents without opening a GUI viewer.
+- **Review Mode (`-r` / `--review`)**: Quickly step through accumulated PDFs to keep (`Enter`) or move unwanted files to a local `.trash/` directory (`D`), with no YAML config required.
 - **Interactive**: Pre-fills the suggested filename for you to edit or confirm.
-- **History**: Remembers your manual entries for better suggestions over time.
+- **History**: Remembers up to 30 unique recent entries in `~/.mv-pdf-history` for quick recall with `Up`/`Down`.
 
 ## Dependencies
 
@@ -67,6 +68,22 @@ Run the script in a directory containing `scan*.pdf` files, or pass specific fil
 # Process specific files
 ./mv-pdf.sh my-document.pdf
 
+# Review all PDFs in the current directory (Enter to keep, D to move to .trash/, q to quit)
+./mv-pdf.sh --review
+
+# Review PDFs in a subfolder (deleted files are moved to blue/.trash/)
+./mv-pdf.sh -r blue/*.pdf
+
 # Display help
 ./mv-pdf.sh --help
+```
+
+> **Note:** Directory arguments (e.g., `./mv-pdf.sh -r blue`) are rejected — pass PDF files or globs like `blue/*.pdf`. Review mode only requires `pdftoppm` and `timg` (no `mv-pdf.yaml`, `yq`, `pdftotext`, or `magick` needed).
+
+## Testing
+
+Run the automated test suite:
+
+```bash
+./tests/test_mv_pdf.sh
 ```

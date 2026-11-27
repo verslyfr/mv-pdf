@@ -9,11 +9,17 @@
 
 
 # mv-pdf.sh
-# Rename scanned PDFs using YAML-based pattern matching.
-# - If no args: operate on scan*.pdf in current directory
-# - If args: treat them as input files
-# - Uses pdftotext + YAML rules to auto-select a naming template
-# - Prompts user with a prefilled template (readline-enabled)
+# Rename scanned PDFs using YAML-based pattern matching, or interactively
+# review PDFs to keep or move unwanted ones to a local .trash directory.
+# - Default (rename mode):
+#     * No args: operate on scan*.pdf / Scan*.pdf in current directory
+#     * Args: treat them as input PDF files
+#     * Uses pdftotext + YAML rules to auto-select a naming template
+#     * Prompts user with a prefilled template (readline-enabled)
+# - Review mode (-r / --review):
+#     * No args: operate on *.pdf / *.PDF in current directory
+#     * Args: treat them as input PDF files
+#     * Displays full first page and lets user press Enter (keep), D (trash), q (quit)
 #
 
 # --- determine config file paths ----------------------------------------------
@@ -26,87 +32,70 @@ usage() {
     cat <<EOF
 Usage: $(basename "$0") [OPTIONS] [FILE ...]
 
-Interactively rename scanned PDF files based on their text content.
+Interactively rename scanned PDF files based on their text content, or review
+PDFs one by one to keep or move them to a local .trash directory.
 
-Extracts text from each PDF, matches it against YAML pattern rules to suggest
-a standardized filename, previews the top half of the first page in the
-terminal, and prompts for confirmation or editing before renaming.
+Modes:
+  Rename mode (default):
+    Extracts text from each PDF, matches it against YAML pattern rules to
+    suggest a standardized filename, previews the top half of the first page
+    in the terminal, and prompts for confirmation or editing before renaming.
+
+  Review mode (-r, --review):
+    Displays the full first page of each PDF in the terminal so you can decide
+    whether to keep it or move it to a .trash/ directory alongside the file.
+    Does not require a YAML config file, yq, pdftotext, or magick.
 
 Arguments:
-  FILE ...          PDF file(s) to process. If omitted, processes all
-                    scan*.pdf and Scan*.pdf files in the current directory.
+  FILE ...          PDF file(s) to process (directories are not accepted; use
+                    globs like 'blue/*.pdf').
+                    If omitted:
+                      - Rename mode: scan*.pdf and Scan*.pdf in current dir
+                      - Review mode: *.pdf and *.PDF in current dir
 
 Options:
+  -r, --review      Review PDFs interactively (keep or move to .trash/).
   -h, --help        Display this help message and exit.
 
-Configuration:
+Configuration (rename mode):
   Searches for pattern rules in order:
     1. $CONFIG_LOCAL
     2. $CONFIG_USER
 
 Interactive Controls:
-  Enter             Confirm the suggested or edited filename
-  Ctrl-U Ctrl-D     Skip the current file
-  Up / Down         Browse previous rename history (~/.mv-pdf-history)
+  Rename mode:
+    Enter             Confirm the suggested or edited filename
+    Ctrl-U Ctrl-D     Skip the current file
+    Up / Down         Browse previous rename history (~/.mv-pdf-history)
+
+  Review mode (-r, --review):
+    Enter             Keep the file and move to the next PDF
+    D                 Move the file to <file-dir>/.trash/
+    q                 Quit early and show summary
 EOF
 }
 
-# --- parse arguments ----------------------------------------------------------
-files=()
-while [[ $# -gt 0 ]]; do
-    case "$1" in
-        -h|--help)
-            usage
-            exit 0
-            ;;
-        --)
-            shift
-            files+=("$@")
-            break
-            ;;
-        -*)
-            echo "Error: Unknown option '$1'" >&2
-            echo "Try '$(basename "$0") --help' for more information." >&2
-            exit 1
-            ;;
-        *)
-            files+=("$1")
-            shift
-            ;;
-    esac
-done
+# --- check dependencies -------------------------------------------------------
+check_deps() {
+    local missing=()
+    local dep
+    for dep in "$@"; do
+        if ! command -v "$dep" >/dev/null 2>&1; then
+            missing+=("$dep")
+        fi
+    done
 
-# --- determine config file ----------------------------------------------------
-if [[ -f "$CONFIG_LOCAL" ]]; then
-    CONFIG="$CONFIG_LOCAL"
-elif [[ -f "$CONFIG_USER" ]]; then
-    CONFIG="$CONFIG_USER"
-else
-    echo "Configuration file not found in:" >&2
-    echo "  - $CONFIG_LOCAL" >&2
-    echo "  - $CONFIG_USER" >&2
-    echo "Please create a YAML config file based on the documentation." >&2
-    exit 1
-fi
-
-HISTFILE="$HOME/.mv-pdf-history"
-HISTSIZE=30
-HISTFILESIZE=30
-HISTCONTROL=ignoreboth:erasedups
-history -r "$HISTFILE" 2>/dev/null
-
-# --- check dependencies -----------------------------------------------------
-check_dep() {
-    command -v "$1" >/dev/null 2>&1 || { echo >&2 "Error: Required command '$1' not found. Please install it."; exit 1; }
+    if [[ ${#missing[@]} -gt 0 ]]; then
+        echo "Error: Missing required command(s):" >&2
+        for dep in "${missing[@]}"; do
+            echo "  - $dep" >&2
+        done
+        echo "Please install the missing prerequisite(s) and try again." >&2
+        exit 1
+    fi
 }
 
-check_dep pdftotext
-check_dep yq
-check_dep timg
-check_dep magick
-check_dep pdftoppm
-
-# --- extract text from PDF ---------------------------------------------------
+# --- extract text from PDF ----------------------------------------------------
 extract_text() {
     local file="$1"
     local tmp
@@ -117,7 +106,7 @@ extract_text() {
     rm "$tmp"
 }
 
-# --- find matching template --------------------------------------------------
+# --- find matching template ---------------------------------------------------
 find_template() {
     local text="$1"
     local yyyy_mm
@@ -154,49 +143,29 @@ find_template() {
     echo "$fallback"
 }
 
+# --- move file to <file-dir>/.trash/ without overwriting ----------------------
+trash_file() {
+    local file="$1"
+    local file_dir filename trash_dir stem ext target
+    file_dir=$(dirname -- "$file")
+    filename=$(basename -- "$file")
+    trash_dir="${file_dir}/.trash"
 
-# --- determine input files ---------------------------------------------------
-if [[ ${#files[@]} -eq 0 ]]; then
-    files=(scan*.pdf Scan*.pdf)
-fi
+    mkdir -p -- "$trash_dir"
 
-# --- main loop ---------------------------------------------------------------
-for file in "${files[@]}"; do
-    [[ -f "$file" ]] || continue
-
-    clear
-    
-    # Extract first page, crop top 50%, and display
-    pdftoppm -f 1 -l 1 -png "$file" | magick - -crop 100%x50%+0+0 png:- | timg -
-
-    text=$(extract_text "$file")
-    template=$(find_template "$text")
-
-    echo "File: ${file}"
-    echo "  Ctrl-U Ctrl-D to skip"
-    echo "  Enter new name (issuer-type-yyyy-mm):"
-
-    read -e -i "$template" newname || { echo; echo "Input skipped (Ctrl-D pressed). Moving to next file."; continue; }
-
-    history -s "$newname"        # push into session history
-    history -w "$HISTFILE"       # write bounded history to disk
-
-    # Normalize newname: strip trailing .pdf if user included it
-    if [[ "${newname,,}" == *.pdf ]]; then
-        base_name="${newname%.*}"
-    else
-        base_name="$newname"
-    fi
-
-    # Build initial target
-    target="${base_name}.pdf"
-
-    # If target exists, find next available -NNN suffix
+    target="${trash_dir}/${filename}"
     if [[ -e "$target" ]]; then
-        i=1
+        if [[ "$filename" == *.* ]]; then
+            stem="${filename%.*}"
+            ext=".${filename##*.}"
+        else
+            stem="$filename"
+            ext=""
+        fi
+
+        local i=1 candidate
         while :; do
-            suffix=$(printf -- "-%03d.pdf" "$i")
-            candidate="${base_name}${suffix}"
+            candidate=$(printf '%s/%s-%03d%s' "$trash_dir" "$stem" "$i" "$ext")
             if [[ ! -e "$candidate" ]]; then
                 target="$candidate"
                 break
@@ -205,11 +174,215 @@ for file in "${files[@]}"; do
         done
     fi
 
-    # Show the final name and perform the move
-    echo "Renaming to: $target"
     mv -v -- "$file" "$target"
-    
-done
+}
+
+# --- review mode loop ---------------------------------------------------------
+run_review() {
+    local files=("$@")
+    local total=${#files[@]}
+    local index=0
+    local kept=0
+    local trashed=0
+    local quit_requested=false
+    local file info key
+
+    for file in "${files[@]}"; do
+        ((index++))
+        clear 2>/dev/null || true
+
+        # Render full first page directly in the terminal
+        pdftoppm -f 1 -l 1 -png "$file" | timg -
+
+        info=$(ls -lh -- "$file" | awk '{print $5, $6, $7, $8}')
+        echo "[${index}/${total}] File: ${file} (${info})"
+        echo "  [Enter] Keep   [D] Move to .trash   [q] Quit"
+
+        while true; do
+            if ! IFS= read -rsn1 key; then
+                quit_requested=true
+                break
+            fi
+
+            if [[ -z "$key" || "$key" == $'\r' ]]; then
+                ((kept++))
+                break
+            elif [[ "$key" == "D" ]]; then
+                trash_file "$file"
+                ((trashed++))
+                break
+            elif [[ "$key" == "q" ]]; then
+                quit_requested=true
+                break
+            fi
+        done
+
+        if $quit_requested; then
+            break
+        fi
+    done
+
+    local remaining=$((total - kept - trashed))
+    echo "Review complete: Kept ${kept}, Moved to .trash ${trashed}, Remaining ${remaining}."
+}
+
+# --- rename mode loop ---------------------------------------------------------
+run_rename() {
+    local files=("$@")
+    local file text template newname base_name target i suffix candidate
+
+    for file in "${files[@]}"; do
+        clear 2>/dev/null || true
+
+        # Extract first page, crop top 50%, and display
+        pdftoppm -f 1 -l 1 -png "$file" | magick - -crop 100%x50%+0+0 png:- | timg -
+
+        text=$(extract_text "$file")
+        template=$(find_template "$text")
+
+        echo "File: ${file}"
+        echo "  Ctrl-U Ctrl-D to skip"
+        echo "  Enter new name (issuer-type-yyyy-mm):"
+
+        read -e -i "$template" newname || { echo; echo "Input skipped (Ctrl-D pressed). Moving to next file."; continue; }
+
+        history -s "$newname"        # push into session history
+        history -w "$HISTFILE"       # write bounded history to disk
+
+        # Normalize newname: strip trailing .pdf if user included it
+        if [[ "${newname,,}" == *.pdf ]]; then
+            base_name="${newname%.*}"
+        else
+            base_name="$newname"
+        fi
+
+        # Build initial target
+        target="${base_name}.pdf"
+
+        # If target exists, find next available -NNN suffix
+        if [[ -e "$target" ]]; then
+            i=1
+            while :; do
+                suffix=$(printf -- "-%03d.pdf" "$i")
+                candidate="${base_name}${suffix}"
+                if [[ ! -e "$candidate" ]]; then
+                    target="$candidate"
+                    break
+                fi
+                ((i++))
+            done
+        fi
+
+        # Show the final name and perform the move
+        echo "Renaming to: $target"
+        mv -v -- "$file" "$target"
+    done
+}
+
+# --- main entrypoint ----------------------------------------------------------
+main() {
+    local mode="rename"
+    local raw_args=()
+
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            -h|--help)
+                usage
+                exit 0
+                ;;
+            -r|--review)
+                mode="review"
+                shift
+                ;;
+            --)
+                shift
+                raw_args+=("$@")
+                break
+                ;;
+            -*)
+                echo "Error: Unknown option '$1'" >&2
+                echo "Try '$(basename "$0") --help' for more information." >&2
+                exit 1
+                ;;
+            *)
+                raw_args+=("$1")
+                shift
+                ;;
+        esac
+    done
+
+    # Check all required dependencies for the selected mode up front
+    if [[ "$mode" == "review" ]]; then
+        check_deps pdftoppm timg
+    else
+        check_deps pdftotext yq timg magick pdftoppm
+    fi
+
+    # Reject directory arguments
+    local arg
+    for arg in "${raw_args[@]}"; do
+        if [[ -d "$arg" ]]; then
+            echo "Error: '$arg' is a directory. Please pass PDF files instead (e.g. '${arg%/}/*.pdf')." >&2
+            exit 1
+        fi
+    done
+
+    # Rename-mode configuration and history
+    if [[ "$mode" == "rename" ]]; then
+        if [[ -f "$CONFIG_LOCAL" ]]; then
+            CONFIG="$CONFIG_LOCAL"
+        elif [[ -f "$CONFIG_USER" ]]; then
+            CONFIG="$CONFIG_USER"
+        else
+            echo "Configuration file not found in:" >&2
+            echo "  - $CONFIG_LOCAL" >&2
+            echo "  - $CONFIG_USER" >&2
+            echo "Please create a YAML config file based on the documentation." >&2
+            exit 1
+        fi
+
+        HISTFILE="$HOME/.mv-pdf-history"
+        HISTSIZE=30
+        HISTFILESIZE=30
+        HISTCONTROL=ignoreboth:erasedups
+        history -r "$HISTFILE" 2>/dev/null
+    fi
+
+    # Collect target PDF files
+    local files=()
+    shopt -s nullglob
+    if [[ ${#raw_args[@]} -eq 0 ]]; then
+        if [[ "$mode" == "review" ]]; then
+            raw_args=(*.pdf *.PDF)
+        else
+            raw_args=(scan*.pdf Scan*.pdf)
+        fi
+    fi
+    shopt -u nullglob
+
+    for arg in "${raw_args[@]}"; do
+        if [[ -f "$arg" ]]; then
+            files+=("$arg")
+        else
+            echo "Warning: File not found, skipping: $arg" >&2
+        fi
+    done
+
+    if [[ ${#files[@]} -eq 0 ]]; then
+        echo "No matching PDF files found."
+        exit 0
+    fi
+
+    if [[ "$mode" == "review" ]]; then
+        run_review "${files[@]}"
+    else
+        run_rename "${files[@]}"
+    fi
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi
 
 # set +x
 # exec 3>&-
