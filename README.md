@@ -40,7 +40,7 @@ sudo zypper install poppler-tools ImageMagick timg yq
 
 The script looks for a configuration file in the following order:
 1. `mv-pdf.yaml` in the same directory as the script.
-2. `~/.config/pdf_mv.yaml`
+2. `~/.config/mv-pdf.yaml`
 
 ### Example `mv-pdf.yaml`
 

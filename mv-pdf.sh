@@ -8,7 +8,7 @@
 # set -x                                 # start tracing
 
 
-# pdf_mv.sh
+# mv-pdf.sh
 # Rename scanned PDFs using YAML-based pattern matching.
 # - If no args: operate on scan*.pdf in current directory
 # - If args: treat them as input files
@@ -19,7 +19,7 @@
 # --- determine config file paths ----------------------------------------------
 SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
 CONFIG_LOCAL="$SCRIPT_DIR/mv-pdf.yaml"
-CONFIG_USER="$HOME/.config/pdf_mv.yaml"
+CONFIG_USER="$HOME/.config/mv-pdf.yaml"
 
 # --- usage / help -------------------------------------------------------------
 usage() {
@@ -47,7 +47,7 @@ Configuration:
 Interactive Controls:
   Enter             Confirm the suggested or edited filename
   Ctrl-U Ctrl-D     Skip the current file
-  Up / Down         Browse previous rename history (~/.pdf_mv_history)
+  Up / Down         Browse previous rename history (~/.mv-pdf-history)
 EOF
 }
 
@@ -89,7 +89,10 @@ else
     exit 1
 fi
 
-HISTFILE="$HOME/.pdf_mv_history"
+HISTFILE="$HOME/.mv-pdf-history"
+HISTSIZE=30
+HISTFILESIZE=30
+HISTCONTROL=ignoreboth:erasedups
 history -r "$HISTFILE" 2>/dev/null
 
 # --- check dependencies -----------------------------------------------------
@@ -176,7 +179,7 @@ for file in "${files[@]}"; do
     read -e -i "$template" newname || { echo; echo "Input skipped (Ctrl-D pressed). Moving to next file."; continue; }
 
     history -s "$newname"        # push into session history
-    history -a "$HISTFILE"       # append only the new entry to disk
+    history -w "$HISTFILE"       # write bounded history to disk
 
     # Normalize newname: strip trailing .pdf if user included it
     if [[ "${newname,,}" == *.pdf ]]; then
