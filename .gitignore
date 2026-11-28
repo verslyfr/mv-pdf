@@ -1,3 +1,3 @@
 *.log
 .mv-pdf-history
-scan*.pdf
+*.pdf

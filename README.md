@@ -1,23 +1,22 @@
 # mv-pdf
 
-A smart CLI tool to rename scanned PDF files based on their content. It extracts text from PDFs, matches it against user-defined YAML patterns, and suggests a standardized filename.
+A smart CLI tool to preview, rename, and triage PDF files in the terminal. It extracts text from PDFs, matches it against user-defined YAML patterns to suggest standardized filenames, and lets you flip pages, rotate sideways previews, keep files, accept or edit names, or move unwanted PDFs to a local `.trash/` folder.
 
 ## Features
 
 - **Pattern Matching**: Define rules in YAML to match specific text (e.g., "Duke Energy") and assign filenames automatically.
-- **Smart Previews**: Displays the top 50% of the first page directly in your terminal during renaming, or the full first page in review mode, so you can verify documents without opening a GUI viewer.
-- **Review Mode (`-r` / `--review`)**: Quickly step through accumulated PDFs with page navigation (`n`/`p` or arrow keys), preview rotation (`r`/`R`), keep (`Enter`), or move unwanted files to a local `.trash/` directory (`d`/`D`), with no YAML config required.
-- **Interactive**: Pre-fills the suggested filename for you to edit or confirm.
-- **History**: Remembers up to 30 unique recent entries in `~/.mv-pdf-history` for quick recall with `Up`/`Down`.
+- **Full-Page Terminal Previews**: Renders full pages directly in your terminal with page navigation (`n`/`p` or arrow keys) and preview rotation (`r`/`R`) — no GUI viewer required.
+- **Safe Single-Key Controls**: Keep files untouched (`Enter`), accept the suggested rename (`a`), edit with readline (`e`), or move unwanted files to `<dir>/.trash/` (`d`/`D`).
+- **History**: Remembers up to 30 unique recent entries in `~/.mv-pdf-history` for quick recall with `Up`/`Down` when editing filenames.
 
 ## Dependencies
 
 This tool relies on the following command-line utilities:
 
 - **`timg`**: For displaying images/PDFs in the terminal.
-- **`magick`** (ImageMagick v7+): For image processing.
+- **`magick`** (ImageMagick v7+): For rotating sideways PDF previews.
 - **`pdftoppm`** (part of `poppler-utils`): For efficient PDF rendering.
-- **`pdfinfo`** (part of `poppler-utils`): For reading PDF page counts in review mode.
+- **`pdfinfo`** (part of `poppler-utils`): For reading PDF page counts.
 - **`pdftotext`** (part of `poppler-utils`): For extracting text from PDFs.
 - **`yq`**: For parsing the YAML configuration.
 
@@ -60,32 +59,29 @@ defaults:
 
 ## Usage
 
-Run the script in a directory containing `scan*.pdf` files, or pass specific files as arguments.
+Run the script in a directory containing PDF files, or pass specific files or globs as arguments.
 
 ```bash
-# Process all scan*.pdf files in the current directory
+# Process all PDF files in the current directory
+# Controls: Enter=keep, a=accept rename, e=edit, d/D=trash, n/p or arrows=page, r/R=rotate, q=quit
 ./mv-pdf.sh
 
 # Process specific files
 ./mv-pdf.sh my-document.pdf
 
-# Review all PDFs in the current directory
-# Controls: Enter=keep, d/D=move to .trash/, n/p or arrows=page, r/R=rotate, q=quit
-./mv-pdf.sh --review
-
-# Review PDFs in a subfolder (deleted files are moved to blue/.trash/)
-./mv-pdf.sh -r blue/*.pdf
+# Process PDFs in a subfolder (trashed files are moved to blue/.trash/)
+./mv-pdf.sh blue/*.pdf
 
 # Display help
 ./mv-pdf.sh --help
 ```
 
-> **Note:** Directory arguments (e.g., `./mv-pdf.sh -r blue`) are rejected — pass PDF files or globs like `blue/*.pdf`. Review mode only requires `pdftoppm`, `pdfinfo`, `magick`, and `timg` (no `mv-pdf.yaml`, `yq`, or `pdftotext` needed).
+> **Note:** Directory arguments (e.g., `./mv-pdf.sh blue`) are rejected — pass PDF files or globs like `blue/*.pdf`.
 
 ## Testing
 
 Run the automated test suite:
 
 ```bash
-./tests/test_mv_pdf.sh
+bash ./tests/test_mv_pdf.sh
 ```
