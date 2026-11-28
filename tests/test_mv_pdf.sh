@@ -78,21 +78,30 @@ make_stubs() {
             pdftoppm)
                 cat <<'EOF' > "$bin_dir/pdftoppm"
 #!/usr/bin/env bash
-printf 'FAKE_PNG_DATA'
+printf 'pdftoppm %s' "$*"
+EOF
+                ;;
+            pdfinfo)
+                cat <<'EOF' > "$bin_dir/pdfinfo"
+#!/usr/bin/env bash
+echo "Pages:          ${TEST_PDF_PAGES:-1}"
 EOF
                 ;;
             timg)
                 cat <<'EOF' > "$bin_dir/timg"
 #!/usr/bin/env bash
-cat >/dev/null
+data=$(cat)
+if [[ -n "${TEST_RENDER_LOG:-}" ]]; then
+    echo "$data" >> "$TEST_RENDER_LOG"
+fi
 printf '[timg preview]\n'
 EOF
                 ;;
             magick)
                 cat <<'EOF' > "$bin_dir/magick"
 #!/usr/bin/env bash
-cat >/dev/null
-printf 'FAKE_CROPPED_PNG'
+data=$(cat)
+printf '%s | magick %s' "$data" "$*"
 EOF
                 ;;
             pdftotext)
@@ -188,23 +197,25 @@ assert_contains "$out" "- timg" "rename dep check lists timg"
 assert_contains "$out" "- magick" "rename dep check lists magick"
 assert_contains "$out" "- pdftoppm" "rename dep check lists pdftoppm"
 
-# Review mode missing both dependencies -> lists pdftoppm and timg, NOT yq/pdftotext/magick
+# Review mode missing dependencies -> lists pdftoppm, pdfinfo, magick, timg (NOT yq/pdftotext)
 out=$(PATH="$CLEAN_BIN" bash "$MV_PDF" --review 2>&1)
 rc=$?
 assert_eq "1" "$rc" "review mode exits 1 when dependencies missing"
 assert_contains "$out" "- pdftoppm" "review dep check lists pdftoppm"
+assert_contains "$out" "- pdfinfo" "review dep check lists pdfinfo"
+assert_contains "$out" "- magick" "review dep check lists magick"
 assert_contains "$out" "- timg" "review dep check lists timg"
-if [[ "$out" != *"- yq"* && "$out" != *"- pdftotext"* && "$out" != *"- magick"* ]]; then
-    pass "review dep check does not require yq, pdftotext, or magick"
+if [[ "$out" != *"- yq"* && "$out" != *"- pdftotext"* ]]; then
+    pass "review dep check does not require yq or pdftotext"
 else
-    fail "review dep check should only require pdftoppm and timg" "$out"
+    fail "review dep check should not require yq or pdftotext" "$out"
 fi
 
 # ------------------------------------------------------------------------------
 # 4. Directory arguments are rejected
 # ------------------------------------------------------------------------------
 STUBS_ALL="$TMP_ROOT/stubs_all"
-make_stubs "$STUBS_ALL" pdftoppm timg magick pdftotext yq
+make_stubs "$STUBS_ALL" pdftoppm pdfinfo timg magick pdftotext yq
 TEST_DIR="$TMP_ROOT/dir_reject"
 mkdir -p "$TEST_DIR/blue"
 
@@ -219,10 +230,10 @@ assert_eq "1" "$rc" "rename mode rejects directory argument"
 assert_contains "$out" "is a directory" "rename mode directory error mentions directory"
 
 # ------------------------------------------------------------------------------
-# 5. Review mode works without mv-pdf.yaml or rename-only tools
+# 5. Review mode works without mv-pdf.yaml, yq, or pdftotext
 # ------------------------------------------------------------------------------
 STUBS_REVIEW="$TMP_ROOT/stubs_review"
-make_stubs "$STUBS_REVIEW" pdftoppm timg
+make_stubs "$STUBS_REVIEW" pdftoppm pdfinfo magick timg
 ISOLATED_COPY="$TMP_ROOT/isolated_script"
 mkdir -p "$ISOLATED_COPY/work" "$ISOLATED_COPY/home"
 cp "$MV_PDF" "$ISOLATED_COPY/mv-pdf.sh"
@@ -231,12 +242,12 @@ printf 'pdf1' > "$ISOLATED_COPY/work/a.pdf"
 out=$(cd "$ISOLATED_COPY/work" && PATH="$STUBS_REVIEW:$CLEAN_BIN" HOME="$ISOLATED_COPY/home" \
     bash "$ISOLATED_COPY/mv-pdf.sh" --review <<< $'\n' 2>&1)
 rc=$?
-assert_eq "0" "$rc" "review mode runs without mv-pdf.yaml, yq, pdftotext, or magick"
+assert_eq "0" "$rc" "review mode runs without mv-pdf.yaml, yq, or pdftotext"
 assert_contains "$out" "Kept 1, Moved to .trash 0, Remaining 0." "review mode summary without yaml"
 assert_file_exists "$ISOLATED_COPY/work/a.pdf" "a.pdf kept on Enter"
 
 # ------------------------------------------------------------------------------
-# 6. Review mode: subfolder path (blue/scan*.pdf), ignore bad keys, .trash collisions, quit
+# 6. Review mode: subfolder path (blue/scan*.pdf), d/D trash, ignore bad keys, .trash collisions, quit
 # ------------------------------------------------------------------------------
 REV_WORK="$TMP_ROOT/review_work"
 mkdir -p "$REV_WORK/blue/.trash" "$REV_WORK/home"
@@ -249,20 +260,20 @@ printf 'old2' > "$REV_WORK/blue/.trash/scan02.pdf"
 printf 'old3' > "$REV_WORK/blue/.trash/scan03.PDF"
 
 # Keys:
-#  - scan01.pdf: 'd' (ignored), 'x' (ignored), Enter (keep)
-#  - scan02.pdf: 'D' (trash -> blue/.trash/scan02-001.pdf)
-#  - scan03.PDF: 'D' (trash -> blue/.trash/scan03-001.PDF)
+#  - scan01.pdf: 'x' (ignored), 'z' (ignored), Enter (keep)
+#  - scan02.pdf: 'd' (lowercase trash -> blue/.trash/scan02-001.pdf)
+#  - scan03.PDF: 'D' (uppercase trash -> blue/.trash/scan03-001.PDF)
 #  - scan04.pdf: 'q' (quit early -> Remaining 1)
 out=$(cd "$REV_WORK" && PATH="$STUBS_REVIEW:$CLEAN_BIN" HOME="$REV_WORK/home" \
     bash "$MV_PDF" -r blue/scan01.pdf blue/scan02.pdf blue/scan03.PDF blue/scan04.pdf \
-    < <(printf 'dx\nDDq') 2>&1)
+    < <(printf 'xz\ndDq') 2>&1)
 rc=$?
 assert_eq "0" "$rc" "review mode subfolder test exits 0"
 assert_file_exists "$REV_WORK/blue/scan01.pdf" "scan01.pdf kept after ignored keys + Enter"
-assert_file_missing "$REV_WORK/blue/scan02.pdf" "scan02.pdf moved out of blue/"
+assert_file_missing "$REV_WORK/blue/scan02.pdf" "scan02.pdf moved out of blue/ via lowercase d"
 assert_file_exists "$REV_WORK/blue/.trash/scan02.pdf" "existing blue/.trash/scan02.pdf preserved"
 assert_file_exists "$REV_WORK/blue/.trash/scan02-001.pdf" "scan02.pdf trashed with -001 suffix into blue/.trash/"
-assert_file_missing "$REV_WORK/blue/scan03.PDF" "scan03.PDF moved out of blue/"
+assert_file_missing "$REV_WORK/blue/scan03.PDF" "scan03.PDF moved out of blue/ via uppercase D"
 assert_file_exists "$REV_WORK/blue/.trash/scan03-001.PDF" "scan03.PDF preserves uppercase .PDF extension in .trash/"
 assert_file_exists "$REV_WORK/blue/scan04.pdf" "scan04.pdf untouched after quit"
 assert_file_missing "$REV_WORK/.trash" "root .trash not created when trashing blue/*"
@@ -274,6 +285,54 @@ out=$(cd "$REV_WORK/blue" && PATH="$STUBS_REVIEW:$CLEAN_BIN" HOME="$REV_WORK/hom
 rc=$?
 assert_eq "0" "$rc" "review mode default glob exits 0"
 assert_contains "$out" "Kept 2, Moved to .trash 0, Remaining 0." "review mode default glob finds only top-level PDFs (ignores .trash)"
+
+# ------------------------------------------------------------------------------
+# 6b. Review mode: multi-page navigation (n/p/arrows) & preview rotation (r/R)
+# ------------------------------------------------------------------------------
+NAV_WORK="$TMP_ROOT/nav_work"
+mkdir -p "$NAV_WORK/work" "$NAV_WORK/home"
+printf 'ORIGINAL_PDF_1' > "$NAV_WORK/work/multi1.pdf"
+printf 'ORIGINAL_PDF_2' > "$NAV_WORK/work/multi2.pdf"
+RENDER_LOG="$NAV_WORK/render.log"
+
+# On multi1.pdf (3 pages):
+#   initial: page 1, rot 0
+#   'p'    : clamped at page 1 (no re-render)
+#   'n'    : page 2, rot 0
+#   'r'    : page 2, rot 90
+#   '\e[C' : Right arrow -> page 3, rot 90 (rotation preserved across pages)
+#   'n'    : clamped at page 3 (no re-render)
+#   'R'    : page 3, rot 0 (back to unrotated -> no magick call)
+#   'R'    : page 3, rot 270
+#   '\e[D' : Left arrow -> page 2, rot 270
+#   '\n'   : keep multi1.pdf
+# On multi2.pdf (3 pages):
+#   initial: resets to page 1, rot 0
+#   '\n'   : keep multi2.pdf
+out=$(cd "$NAV_WORK/work" && PATH="$STUBS_REVIEW:$CLEAN_BIN" HOME="$NAV_WORK/home" \
+    TEST_PDF_PAGES=3 TEST_RENDER_LOG="$RENDER_LOG" \
+    bash "$MV_PDF" -r multi1.pdf multi2.pdf \
+    < <(printf 'pnr\033[CnRR\033[D\n\n') 2>&1)
+rc=$?
+assert_eq "0" "$rc" "review mode page navigation & rotation exits 0"
+assert_contains "$out" "[Page 2/3] [Rot 90°]" "status shows page 2/3 and 90° rotation"
+assert_contains "$out" "[Page 3/3] [Rot 270°]" "status shows page 3/3 and 270° rotation"
+assert_contains "$out" "Kept 2, Moved to .trash 0, Remaining 0." "both multi-page PDFs kept"
+assert_eq "ORIGINAL_PDF_1" "$(cat "$NAV_WORK/work/multi1.pdf")" "preview rotation does not modify PDF file on disk"
+
+expected_log=$(cat <<'EOF'
+pdftoppm -f 1 -l 1 -png multi1.pdf
+pdftoppm -f 2 -l 2 -png multi1.pdf
+pdftoppm -f 2 -l 2 -png multi1.pdf | magick - -rotate 90 png:-
+pdftoppm -f 3 -l 3 -png multi1.pdf | magick - -rotate 90 png:-
+pdftoppm -f 3 -l 3 -png multi1.pdf
+pdftoppm -f 3 -l 3 -png multi1.pdf | magick - -rotate 270 png:-
+pdftoppm -f 2 -l 2 -png multi1.pdf | magick - -rotate 270 png:-
+pdftoppm -f 1 -l 1 -png multi2.pdf
+EOF
+)
+actual_log=$(cat "$RENDER_LOG")
+assert_eq "$expected_log" "$actual_log" "exact sequence of page renders, clamping, rotation, and reset across files"
 
 # ------------------------------------------------------------------------------
 # 7. Rename mode unit + regression tests (template matching, collisions, EOF skip, history)

@@ -42,9 +42,10 @@ Modes:
     in the terminal, and prompts for confirmation or editing before renaming.
 
   Review mode (-r, --review):
-    Displays the full first page of each PDF in the terminal so you can decide
-    whether to keep it or move it to a .trash/ directory alongside the file.
-    Does not require a YAML config file, yq, pdftotext, or magick.
+    Displays each PDF page in the terminal so you can navigate pages, rotate
+    the preview if sideways, and decide whether to keep the file or move it to
+    a .trash/ directory alongside the file.
+    Does not require a YAML config file, yq, or pdftotext.
 
 Arguments:
   FILE ...          PDF file(s) to process (directories are not accepted; use
@@ -70,7 +71,10 @@ Interactive Controls:
 
   Review mode (-r, --review):
     Enter             Keep the file and move to the next PDF
-    D                 Move the file to <file-dir>/.trash/
+    d / D             Move the file to <file-dir>/.trash/
+    n / Right Arrow   Next page
+    p / Left Arrow    Previous page
+    r / R             Rotate preview 90° clockwise / counter-clockwise
     q                 Quit early and show summary
 EOF
 }
@@ -177,6 +181,31 @@ trash_file() {
     mv -v -- "$file" "$target"
 }
 
+# --- get PDF page count -------------------------------------------------------
+get_page_count() {
+    local file="$1"
+    local pages
+    pages=$(pdfinfo "$file" 2>/dev/null | awk '/^Pages:/ {print $2; exit}')
+    if [[ "$pages" =~ ^[0-9]+$ ]] && [[ "$pages" -gt 0 ]]; then
+        echo "$pages"
+    else
+        echo "1"
+    fi
+}
+
+# --- render a single PDF page for review (with optional preview rotation) -----
+render_review_page() {
+    local file="$1"
+    local page="$2"
+    local rotation="$3"
+
+    if [[ "$rotation" -eq 0 ]]; then
+        pdftoppm -f "$page" -l "$page" -png "$file" | timg -
+    else
+        pdftoppm -f "$page" -l "$page" -png "$file" | magick - -rotate "$rotation" png:- | timg -
+    fi
+}
+
 # --- review mode loop ---------------------------------------------------------
 run_review() {
     local files=("$@")
@@ -185,20 +214,30 @@ run_review() {
     local kept=0
     local trashed=0
     local quit_requested=false
-    local file info key
+    local file info total_pages page rotation needs_render rot_label key seq
 
     for file in "${files[@]}"; do
         ((index++))
-        clear 2>/dev/null || true
-
-        # Render full first page directly in the terminal
-        pdftoppm -f 1 -l 1 -png "$file" | timg -
-
         info=$(ls -lh -- "$file" | awk '{print $5, $6, $7, $8}')
-        echo "[${index}/${total}] File: ${file} (${info})"
-        echo "  [Enter] Keep   [D] Move to .trash   [q] Quit"
+        total_pages=$(get_page_count "$file")
+        page=1
+        rotation=0
+        needs_render=true
 
         while true; do
+            if $needs_render; then
+                clear 2>/dev/null || true
+                render_review_page "$file" "$page" "$rotation"
+
+                rot_label=""
+                if [[ "$rotation" -ne 0 ]]; then
+                    rot_label=" [Rot ${rotation}°]"
+                fi
+                echo "[${index}/${total}] File: ${file} (${info}) [Page ${page}/${total_pages}]${rot_label}"
+                echo "  [Enter] Keep   [d/D] Move to .trash   [n/p] Page   [r/R] Rotate   [q] Quit"
+                needs_render=false
+            fi
+
             if ! IFS= read -rsn1 key; then
                 quit_requested=true
                 break
@@ -207,10 +246,36 @@ run_review() {
             if [[ -z "$key" || "$key" == $'\r' ]]; then
                 ((kept++))
                 break
-            elif [[ "$key" == "D" ]]; then
+            elif [[ "$key" == "d" || "$key" == "D" ]]; then
                 trash_file "$file"
                 ((trashed++))
                 break
+            elif [[ "$key" == "n" ]]; then
+                if [[ "$page" -lt "$total_pages" ]]; then
+                    ((page++))
+                    needs_render=true
+                fi
+            elif [[ "$key" == "p" ]]; then
+                if [[ "$page" -gt 1 ]]; then
+                    ((page--))
+                    needs_render=true
+                fi
+            elif [[ "$key" == "r" ]]; then
+                rotation=$(((rotation + 90) % 360))
+                needs_render=true
+            elif [[ "$key" == "R" ]]; then
+                rotation=$(((rotation + 270) % 360))
+                needs_render=true
+            elif [[ "$key" == $'\e' ]]; then
+                seq=""
+                IFS= read -rsn2 -t 0.05 seq || true
+                if [[ "$seq" == "[C" && "$page" -lt "$total_pages" ]]; then
+                    ((page++))
+                    needs_render=true
+                elif [[ "$seq" == "[D" && "$page" -gt 1 ]]; then
+                    ((page--))
+                    needs_render=true
+                fi
             elif [[ "$key" == "q" ]]; then
                 quit_requested=true
                 break
@@ -313,7 +378,7 @@ main() {
 
     # Check all required dependencies for the selected mode up front
     if [[ "$mode" == "review" ]]; then
-        check_deps pdftoppm timg
+        check_deps pdftoppm pdfinfo magick timg
     else
         check_deps pdftotext yq timg magick pdftoppm
     fi

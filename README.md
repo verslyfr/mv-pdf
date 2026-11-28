@@ -6,7 +6,7 @@ A smart CLI tool to rename scanned PDF files based on their content. It extracts
 
 - **Pattern Matching**: Define rules in YAML to match specific text (e.g., "Duke Energy") and assign filenames automatically.
 - **Smart Previews**: Displays the top 50% of the first page directly in your terminal during renaming, or the full first page in review mode, so you can verify documents without opening a GUI viewer.
-- **Review Mode (`-r` / `--review`)**: Quickly step through accumulated PDFs to keep (`Enter`) or move unwanted files to a local `.trash/` directory (`D`), with no YAML config required.
+- **Review Mode (`-r` / `--review`)**: Quickly step through accumulated PDFs with page navigation (`n`/`p` or arrow keys), preview rotation (`r`/`R`), keep (`Enter`), or move unwanted files to a local `.trash/` directory (`d`/`D`), with no YAML config required.
 - **Interactive**: Pre-fills the suggested filename for you to edit or confirm.
 - **History**: Remembers up to 30 unique recent entries in `~/.mv-pdf-history` for quick recall with `Up`/`Down`.
 
@@ -17,6 +17,7 @@ This tool relies on the following command-line utilities:
 - **`timg`**: For displaying images/PDFs in the terminal.
 - **`magick`** (ImageMagick v7+): For image processing.
 - **`pdftoppm`** (part of `poppler-utils`): For efficient PDF rendering.
+- **`pdfinfo`** (part of `poppler-utils`): For reading PDF page counts in review mode.
 - **`pdftotext`** (part of `poppler-utils`): For extracting text from PDFs.
 - **`yq`**: For parsing the YAML configuration.
 
@@ -68,7 +69,8 @@ Run the script in a directory containing `scan*.pdf` files, or pass specific fil
 # Process specific files
 ./mv-pdf.sh my-document.pdf
 
-# Review all PDFs in the current directory (Enter to keep, D to move to .trash/, q to quit)
+# Review all PDFs in the current directory
+# Controls: Enter=keep, d/D=move to .trash/, n/p or arrows=page, r/R=rotate, q=quit
 ./mv-pdf.sh --review
 
 # Review PDFs in a subfolder (deleted files are moved to blue/.trash/)
@@ -78,7 +80,7 @@ Run the script in a directory containing `scan*.pdf` files, or pass specific fil
 ./mv-pdf.sh --help
 ```
 
-> **Note:** Directory arguments (e.g., `./mv-pdf.sh -r blue`) are rejected — pass PDF files or globs like `blue/*.pdf`. Review mode only requires `pdftoppm` and `timg` (no `mv-pdf.yaml`, `yq`, `pdftotext`, or `magick` needed).
+> **Note:** Directory arguments (e.g., `./mv-pdf.sh -r blue`) are rejected — pass PDF files or globs like `blue/*.pdf`. Review mode only requires `pdftoppm`, `pdfinfo`, `magick`, and `timg` (no `mv-pdf.yaml`, `yq`, or `pdftotext` needed).
 
 ## Testing
 
