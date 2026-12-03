@@ -118,13 +118,19 @@ EOF
 query="$1"
 case "$query" in
     '.patterns | length')
-        echo "1"
+        echo "2"
         ;;
     '.patterns[0].match[]')
         printf 'duke energy\namount due\n'
         ;;
     '.patterns[0].template')
         echo 'duke-bill-{{yyyy-mm}}'
+        ;;
+    '.patterns[1].match[]')
+        printf 'DMEMSE01VIEW\n'
+        ;;
+    '.patterns[1].template')
+        echo 'anthem-eob-{{yyyy-mm}}'
         ;;
     '.defaults.template')
         echo 'bill-{{yyyy-mm}}'
@@ -309,6 +315,9 @@ YYYY_MM=$(date +"%Y-%m")
 
 tmpl=$(PATH="$STUBS_ALL:$CLEAN_BIN" find_template "duke energy bill amount due")
 assert_eq "duke-bill-${YYYY_MM}" "$tmpl" "find_template matches YAML pattern rule"
+
+tmpl=$(PATH="$STUBS_ALL:$CLEAN_BIN" find_template "header #dmemse01view# footer")
+assert_eq "anthem-eob-${YYYY_MM}" "$tmpl" "find_template matches uppercase YAML pattern case-insensitively"
 
 tmpl=$(PATH="$STUBS_ALL:$CLEAN_BIN" find_template "unrelated text")
 assert_eq "bill-${YYYY_MM}" "$tmpl" "find_template falls back to default template"

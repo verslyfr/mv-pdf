@@ -106,7 +106,7 @@ find_template() {
 
         local all_match=true
         while IFS= read -r pat; do
-            if ! grep -q "$pat" <<< "$text"; then
+            if ! grep -qi -- "$pat" <<< "$text"; then
                 all_match=false
                 break
             fi
